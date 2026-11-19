@@ -376,6 +376,20 @@ if [ -n "$AGY_OLD" ]; then
     echo "    Remove:  kill -9 $(printf '%s\n' "$AGY_OLD" | awk '{printf "%s ", $1}')"
 fi
 
+# ─── Free disk (fleet report 2026-11-05: a full disk killed Docker mid-run) ───
+# Warn below PREFLIGHT_DISK_WARN_GB (default 50), critical below PREFLIGHT_DISK_CRIT_GB (default 20):
+# no heavy job should start. What to delete first is the project's call — a standing order or a
+# checks/preflight script in its project layer.
+DISK_WARN_GB="${PREFLIGHT_DISK_WARN_GB:-50}"; DISK_CRIT_GB="${PREFLIGHT_DISK_CRIT_GB:-20}"
+FREE_GB=$(df -Pk "${PREFLIGHT_DISK_PATH:-$HOME}" 2>/dev/null | awk 'NR==2{printf "%d", $4/1048576}')
+if [ -n "${FREE_GB:-}" ]; then
+    if [ "$FREE_GB" -lt "$DISK_CRIT_GB" ]; then
+        emit_critical "free disk ${FREE_GB} GB on the home volume (< ${DISK_CRIT_GB} GB): stop heavy jobs and free space first"
+    elif [ "$FREE_GB" -lt "$DISK_WARN_GB" ]; then
+        emit_warning "free disk ${FREE_GB} GB on the home volume (< ${DISK_WARN_GB} GB): free space before the next heavy job"
+    fi
+fi
+
 # ─── Summary line (always emitted) ───────────────────────────────────────────
 echo ""
 if [ "$CRITICAL_FAILURES" -gt 0 ]; then

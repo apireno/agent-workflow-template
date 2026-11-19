@@ -15,6 +15,13 @@
 # No --delete: the target's own extra files are never removed, only matching files overwritten.
 # The one exception is scripts/cto/retired-mechanism.txt: paths the template itself removed.
 #
+# HOME EDITS ARE KEPT (fleet report 2026-11-19: a sync silently reverted two home-local controls).
+# Every --apply records the sha256 of each mechanism file as the template wrote it in
+# <home>/.cto/template-sync.manifest. On the next sync a file whose content differs from BOTH that
+# record and the incoming template was edited in the home: it is KEPT and listed as HOME-EDITED —
+# upstream the change (a memo to the template team), or pass --overwrite-local to take the template's.
+# Paths listed in <home>/.cto/project/home-owned.txt (one relative path per line) are never written.
+#
 # Dry-run by DEFAULT (shows what would change); pass --apply to write. Runnable from ANY cwd
 # (see the TEMPLATE resolution below). After --apply: review `git -C <target> status`, then
 # commit + push the CTO home.
@@ -25,7 +32,8 @@
 
 set -uo pipefail
 TARGET="${1:?usage: sync-cto-home.sh <cto-home-path> [--apply]}"
-APPLY=0; [ "${2:-}" = "--apply" ] && APPLY=1
+APPLY=0; OVERWRITE_LOCAL=0
+for a in "${@:2}"; do case "$a" in --apply) APPLY=1 ;; --overwrite-local) OVERWRITE_LOCAL=1 ;; esac; done
 
 # TEMPLATE is the tree we copy FROM, so it must come from THIS SCRIPT's location — never from
 # the caller's cwd. `git rev-parse --show-toplevel` resolved the cwd repo, and the documented
@@ -53,6 +61,46 @@ echo "TARGET  : $TARGET   (CTO home)"
 echo "MODE    : $([ "$APPLY" = 1 ] && echo '*** APPLY (writing) ***' || echo 'DRY-RUN (no writes)')"
 echo "Itemized changes below ('>f' = file to copy/update; blank = nothing stale):"
 echo
+
+# ── Mechanism file list, home edits, home-owned paths ──────────────────────────────────────────
+MANIFEST="$TARGET/.cto/template-sync.manifest"; OWNED="$TARGET/.cto/project/home-owned.txt"
+mech_files() { # every mechanism path this sync writes, relative to the template root
+  ( cd "$TEMPLATE" && { find .claude/skills .claude/hooks .claude/githooks scripts -type f 2>/dev/null
+      ls docs/personas/*.md 2>/dev/null; find docs/*/_templates -type f 2>/dev/null
+      for f in $SETTINGS_FILES; do [ -f "$f" ] && echo "$f"; done; } | sed 's#^\./##' | grep -v '/\.DS_Store$' | sort -u )
+}
+SETTINGS_FILES=".claude/settings.permissive.json .claude/settings.devteam.json.template .claude/settings.cto.json.template .claude/derived-artifacts.yaml.example .claude/land.yaml.example .cto/projects.yaml.example .cto/devteam-model.example .cto/model-budget.yaml.example .cto/settings-overlay.json.example CLAUDE.devteam.md"
+KEEP_LIST="$(mktemp "${TMPDIR:-/tmp}/sync-keep.XXXXXX")"; KEEP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/sync-keepd.XXXXXX")"
+trap 'rm -rf "$KEEP_LIST" "$KEEP_DIR"' EXIT
+mech_files | python3 -I -B -c '
+import hashlib, os, sys
+tpl, tgt, manifest, owned, overwrite = sys.argv[1:6]
+h = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+rec = {}
+if os.path.isfile(manifest):
+    for line in open(manifest):
+        parts = line.rstrip("\n").split("  ", 1)
+        if len(parts) == 2: rec[parts[1]] = parts[0]
+own = set()
+if os.path.isfile(owned):
+    own = {l.strip() for l in open(owned) if l.strip() and not l.startswith("#")}
+for rel in (l.strip() for l in sys.stdin):
+    t = os.path.join(tgt, rel)
+    if not os.path.isfile(t): continue
+    if rel in own: print("OWNED\t" + rel); continue
+    if overwrite == "1" or rel not in rec: continue
+    cur = h(t)
+    if cur != rec[rel] and cur != h(os.path.join(tpl, rel)): print("EDITED\t" + rel)
+' "$TEMPLATE" "$TARGET" "$MANIFEST" "$OWNED" "$OVERWRITE_LOCAL" > "$KEEP_LIST"
+if [ -s "$KEEP_LIST" ]; then
+  echo "== kept as the home has them (not overwritten) =="
+  while IFS=$'\t' read -r why rel; do
+    if [ "$why" = OWNED ]; then echo "    HOME-OWNED  $rel   (.cto/project/home-owned.txt)"
+    else echo "    HOME-EDITED $rel   — changed here since the last sync; upstream it, or re-run with --overwrite-local"; fi
+    mkdir -p "$KEEP_DIR/$(dirname "$rel")"; cp -p "$TARGET/$rel" "$KEEP_DIR/$rel"
+  done < "$KEEP_LIST"
+  echo
+fi
 
 CHANGES=0
 sync_one() { # rsync wrapper that counts itemized lines
@@ -96,9 +144,19 @@ echo "== retired mechanism (scripts/cto/retired-mechanism.txt) =="
 while IFS= read -r rel; do
   case "$rel" in ''|'#'*) continue ;; esac
   [ -e "$TARGET/$rel" ] || continue
+  cut -f2 "$KEEP_LIST" | grep -qxF "$rel" && continue
   CHANGES=$((CHANGES+1))
   if [ "$APPLY" = 1 ]; then rm -f "$TARGET/$rel" && echo "    removed $rel"; else echo "    would remove $rel"; fi
 done < "$TEMPLATE/scripts/cto/retired-mechanism.txt"
+
+if [ "$APPLY" = 1 ]; then
+  # Put the kept files back (rsync wrote the template's copy over them), then record what the
+  # template wrote so the NEXT sync can tell a home edit from a stale copy.
+  while IFS=$'\t' read -r _ rel; do cp -p "$KEEP_DIR/$rel" "$TARGET/$rel"; done < "$KEEP_LIST"
+  mkdir -p "$TARGET/.cto"
+  ( cd "$TEMPLATE" && mech_files | while IFS= read -r rel; do printf '%s  %s\n' "$(shasum -a 256 "$rel" | cut -d' ' -f1)" "$rel"; done ) > "$MANIFEST"
+  echo "    recorded $(wc -l < "$MANIFEST" | tr -d ' ') mechanism hashes in .cto/template-sync.manifest"
+fi
 
 echo
 echo "Total stale/changed files: $CHANGES"
@@ -108,7 +166,7 @@ if [ "$APPLY" = 0 ]; then
 else
   echo ">>> APPLIED. Review, then stage ONLY the mechanism paths — never 'git add -A' here:"
   echo "    git -C \"$TARGET\" status"
-  echo "    git -C \"$TARGET\" add .claude scripts docs/personas CLAUDE.devteam.md"
+  echo "    git -C \"$TARGET\" add .claude scripts docs/personas CLAUDE.devteam.md .cto/template-sync.manifest"
   echo "    git -C \"$TARGET\" commit -m 'sync template mechanism' && git -C \"$TARGET\" push"
   echo "    (a CTO home usually has its own uncommitted IP in flight; -A sweeps it into your commit)"
 fi

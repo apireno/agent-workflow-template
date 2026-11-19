@@ -70,4 +70,10 @@ OUT=$(HB); echo "$OUT" | grep -q "would wake: \[HEARTBEAT\].*quiet 9[0-9] min wh
 rm -f "$HOME/.cto/state/lanes-live"; rm -rf "$HOME/.claude/projects/$(enc "$L1")" "$HOME/.claude/projects/$(enc "$L2")"
 OUT=$(HB); [ -z "$OUT" ] && ok "no live lanes -> silent however quiet the CTO is" || fail "no lanes" "$OUT"
 bash "$T/scripts/cto/cto-heartbeat.sh" bogus >/dev/null 2>&1; [ $? -eq 2 ] && ok "unknown subcommand -> usage (exit 2)" || fail "usage"
+echo "== preflight free disk =="
+P="$T/scripts/agentic/preflight.sh"
+OUT=$(printf '' | PREFLIGHT_DISK_WARN_GB=99999999 PREFLIGHT_DISK_CRIT_GB=0 REPO_ROOT="$T" bash "$P" 2>&1); echo "$OUT" | grep -q 'free disk .* GB on the home volume (< 99999999 GB): free space' && ok "below the warn threshold -> warning" || fail "disk warn" "$(echo "$OUT" | grep -i disk)"
+OUT=$(printf '' | PREFLIGHT_DISK_CRIT_GB=99999999 REPO_ROOT="$T" bash "$P" 2>&1); echo "$OUT" | grep -q 'free disk .*(< 99999999 GB): stop heavy jobs' && ok "below the critical threshold -> critical" || fail "disk crit" "$(echo "$OUT" | grep -i disk)"
+OUT=$(printf '' | PREFLIGHT_DISK_WARN_GB=0 PREFLIGHT_DISK_CRIT_GB=0 REPO_ROOT="$T" bash "$P" 2>&1); ! echo "$OUT" | grep -q 'free disk' && ok "enough space -> silent" || fail "disk quiet"
+grep -q 'Enter to select · ↑/↓ to navigate|Esc to cancel' "$T/scripts/cto/lane-watch.sh" && ok "lane-watch treats a selection menu as a DIALOG" || fail "dialog match"
 echo ""; echo "fleet-watch tests: $PASS passed, $FAIL failed"; [ "$FAIL" -eq 0 ]

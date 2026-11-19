@@ -6,6 +6,22 @@ gaps (`docs/memos/`), the template team implements and syncs. See `docs/personas
 
 Newest first.
 
+## 2026-11-19 — Sync keeps home edits; free-disk preflight; lane-watch sees selection menus
+
+Fleet report: the 85cc47c sync silently reverted two home-local controls. Both are upstreamed, and
+the sync no longer overwrites a home edit.
+
+- `sync-cto-home.sh` records the sha256 of each mechanism file it writes in
+  `<home>/.cto/template-sync.manifest`. A file that differs from both the record and the incoming
+  template was edited in the home: it is kept and listed `HOME-EDITED` until it is upstreamed
+  (`--overwrite-local` takes the template's copy). Paths in `<home>/.cto/project/home-owned.txt` are
+  never written. The first sync after this change only records; protection starts from the next.
+  `test-sync-cto-home.sh`: 8 cases.
+- `preflight.sh`: free disk on the home volume — warning below `PREFLIGHT_DISK_WARN_GB` (50),
+  critical below `PREFLIGHT_DISK_CRIT_GB` (20). What to delete first is a project standing order.
+- `lane-watch.sh`: a selection menu (`Enter to select · ↑/↓ to navigate`, `Esc to cancel`) counts as
+  a DIALOG, like a permission prompt.
+
 ## 2026-11-19 — Permission rules that never match (fleet report: `Write(<path>)` ask rules)
 
 Claude Code checks Write, Edit and NotebookEdit against `Edit(<path>)` rules only, and Glob against

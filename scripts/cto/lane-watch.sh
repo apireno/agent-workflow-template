@@ -13,7 +13,7 @@
 #            first 170 chars. This is the turn-end the CTO must answer.
 #   IDLE     no tool use for >= --idle-min (default 30) and the repo is not marked idle-by-design
 #            (`touch <repo>/.claude/idle-by-design` while a lane legitimately waits) — once an hour.
-#   DIALOG   a permission prompt is on screen in the lane's window (window-registry / terminal-window.id).
+#   DIALOG   a permission prompt or a selection menu (AskUserQuestion) is on screen in the lane's window (window-registry / terminal-window.id).
 # State: ~/.cto/state/lane-watch/. Also writes ~/.cto/state/lanes-live (one live repo per line) for
 # cto-heartbeat.sh. The first pass seeds silently.
 set -uo pipefail
@@ -75,8 +75,8 @@ else:
             fi
         fi
         w="$(win_of "$r")"
-        if [ -n "$w" ] && bash "$HERE/window-peek.sh" "$w" 2>/dev/null | tail -12 | grep -q "Do you want to proceed"; then
-            [ "$(cat "$ST/$k.dialog" 2>/dev/null)" = "$id" ] || { echo "$k DIALOG: a permission prompt is open in window $w"; printf '%s' "$id" > "$ST/$k.dialog"; }
+        if [ -n "$w" ] && bash "$HERE/window-peek.sh" "$w" 2>/dev/null | tail -12 | grep -q -E "Do you want to proceed|Enter to select · ↑/↓ to navigate|Esc to cancel"; then
+            [ "$(cat "$ST/$k.dialog" 2>/dev/null)" = "$id" ] || { echo "$k DIALOG: a permission prompt or selection menu is open in window $w"; printf '%s' "$id" > "$ST/$k.dialog"; }
         fi
     done
     mv "$ST/.live.tmp" "$HOME/.cto/state/lanes-live" 2>/dev/null || { mkdir -p "$HOME/.cto/state"; mv "$ST/.live.tmp" "$HOME/.cto/state/lanes-live"; }
