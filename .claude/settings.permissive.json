@@ -28,9 +28,7 @@
       "Bash(gh repo delete *)",
       "Bash(gh repo edit *)",
       "Edit(.claude/settings.json)",
-      "Edit(.claude/settings.local.json)",
-      "Write(.claude/settings.json)",
-      "Write(.claude/settings.local.json)"
+      "Edit(.claude/settings.local.json)"
     ]
   }
 }

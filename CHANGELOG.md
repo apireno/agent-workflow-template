@@ -6,6 +6,25 @@ gaps (`docs/memos/`), the template team implements and syncs. See `docs/personas
 
 Newest first.
 
+## 2026-11-19 — Permission rules that never match (fleet report: `Write(<path>)` ask rules)
+
+Claude Code checks Write, Edit and NotebookEdit against `Edit(<path>)` rules only, and Glob against
+`Read(<path>)`. The template shipped `Write(.claude/settings.json)`-style ask rules in four settings
+files; each printed "never matches · use Edit(...)" at every session start (the `Edit(<path>)` rule
+beside it was always the real guard).
+
+- Removed from `settings.cto.json.template`, `settings.devteam.json.template`,
+  `settings.permissive.json` and the template's own `settings.json`; listed in
+  `permissions._retired_ask`, so `settings-posture.sh --check` names them in any home still carrying
+  them and `--apply` removes them.
+- `settings-posture.sh` also names every `Write(...)` / `NotebookEdit(...)` / `Glob(...)` path rule in
+  allow, ask or deny, and `--apply` rewrites it to `Edit(...)` / `Read(...)` — a deny written the
+  wrong way looked like protection and gave none.
+- `push-to-repos.sh` applies the same rewrite to each lane's generated settings (template + project
+  overlay), so one sync clears every dev repo.
+- Lint CHECK J refuses those forms in the shipped settings files and settings overlays.
+- `test-settings-posture.sh`: 20 cases.
+
 ## 2026-11-04 — Project layer; the twelve gate-0 asks (CEO: isolate project items, standing orders)
 
 **Project layer.** `<cto-home>/.cto/project/` and `<repo>/.claude/project/` hold a project's and a

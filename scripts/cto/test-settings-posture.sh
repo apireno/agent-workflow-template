@@ -63,6 +63,24 @@ PY2
 OUT="$(bash "$S" --check "$H" 2>&1)"; echo "$OUT" | grep -q 'template retired' && bash "$S" --apply "$H" >/dev/null 2>&1 \
   && ! grep -q 'git branch -D' "$H/.claude/settings.json" && ok "a rule the template retired (_retired_ask) is reported by --check and removed by --apply" || fail "retired rule: $OUT"
 
+python3 - "$H/.claude/settings.json" <<'PY3'
+import json, sys; p = sys.argv[1]; d = json.load(open(p)); pm = d["permissions"]
+pm["ask"].append("Write(.claude/settings.json)"); pm.setdefault("deny", []).extend(["Write(.env)", "Glob(secrets/**)"]); json.dump(d, open(p, "w"))
+PY3
+OUT="$(bash "$S" --check "$H" 2>&1)"
+echo "$OUT" | grep -q 'template retired.*Write(.claude/settings.json)' && echo "$OUT" | grep -q 'never matches.*deny Write(.env) -> Edit(.env)' && echo "$OUT" | grep -q 'Glob(secrets/\*\*) -> Read(secrets/\*\*)' \
+  && ok "--check: a retired Write(<path>) ask rule and Write/Glob deny rules that never match are named" || fail "never-matches check: $OUT"
+bash "$S" --apply "$H" >/dev/null 2>&1; python3 - "$H/.claude/settings.json" <<'PY4' && ok "--apply drops the retired Write rule and rewrites deny rules to Edit/Read, keeping the intent" || fail "never-matches apply: $(grep -n 'Write\|Glob\|env\|secrets' "$H/.claude/settings.json")"
+import json, sys; pm = json.load(open(sys.argv[1]))["permissions"]
+assert not any(r.startswith(("Write(", "Glob(", "NotebookEdit(")) for k in ("allow", "ask", "deny") for r in pm.get(k, []))
+assert "Edit(.env)" in pm["deny"] and "Read(secrets/**)" in pm["deny"] and "Edit(.claude/settings.json)" in pm["ask"]
+PY4
+for f in .claude/settings.cto.json.template .claude/settings.devteam.json.template .claude/settings.permissive.json .claude/settings.json; do
+  python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["permissions"]; sys.exit(any(r.startswith(("Write(","Glob(","NotebookEdit(")) for k in ("allow","ask","deny") for r in p.get(k,[])))' "$T/$f" || { fail "$f still ships a never-matching rule"; continue; }
+done; ok "no shipped settings file carries a Write/NotebookEdit/Glob path rule"
+L="$W/lintroot"; mkdir -p "$L/.claude/skills"; cp -R "$T/scripts" "$L/"; printf '{"permissions":{"deny":["Write(.env)"]}}' > "$L/.claude/settings.permissive.json"
+OUT="$(bash "$L/scripts/cto/lint-skills.sh" 2>&1)"; echo "$OUT" | grep -q 'J .*deny `Write(.env)` never matches.*Edit(.env)' && ok "lint CHECK J refuses a Write(...) deny rule and names the Edit(...) fix" || fail "check J: $(echo "$OUT" | grep -E '^ *J' | head -2)"
+
 echo "== preflight reports the mode =="
 P="$T/scripts/agentic/preflight.sh"
 OUT="$(printf '{"session_id":"t","permission_mode":"auto","hook_event_name":"SessionStart"}' | REPO_ROOT="$T" bash "$P" 2>&1)"

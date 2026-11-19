@@ -21,9 +21,12 @@
       "PushNotification"
     ],
     "_comment_ask": "The never-uninvited set. Rewriting remote history, deleting remote branches, launchd persistence, creating/deleting/re-scoping GitHub repos, and the CTO editing its own permission files. Each prompts once per use, in every mode, including auto. Merges, pushes, commits, worktree reaps are NOT here: the CEO approves those in the conversation.",
-    "_comment_retired_ask": "Rules this template once shipped in ask and has since retired. sync never deletes on its own, so settings-posture.sh --check names any still present and --apply removes them. git branch -D (2026-11-01): a LOCAL delete, recoverable from the reflog, and what every land-lane does after a squash-merge — it prompted on routine landings.",
+    "_comment_retired_ask": "Rules this template once shipped in ask and has since retired. sync never deletes on its own, so settings-posture.sh --check names any still present and --apply removes them. git branch -D (2026-11-01): a LOCAL delete, recoverable from the reflog, and what every land-lane does after a squash-merge — it prompted on routine landings. Write(<path>) (2026-11-19): Claude Code checks Write, Edit and NotebookEdit against Edit(<path>) rules only, so a Write(<path>) rule never matches and prints a '... never matches · use Edit(...)' warning at every session start; the Edit(<path>) rule beside each one is the guard.",
     "_retired_ask": [
-      "Bash(git branch -D *)"
+      "Bash(git branch -D *)",
+      "Write(.claude/settings.json)",
+      "Write(.claude/settings.local.json)",
+      "Write(~/.claude/settings.json)"
     ],
     "ask": [
       "Bash(git push --force*)",
@@ -42,10 +45,7 @@
       "Bash(gh repo edit *)",
       "Edit(.claude/settings.json)",
       "Edit(.claude/settings.local.json)",
-      "Write(.claude/settings.json)",
-      "Write(.claude/settings.local.json)",
-      "Edit(~/.claude/settings.json)",
-      "Write(~/.claude/settings.json)"
+      "Edit(~/.claude/settings.json)"
     ]
   },
   "_comment_skillBudget": "Default skill listing budget is 1% of context. With ~15 skills planned, raise to 2% to keep descriptions intact.",

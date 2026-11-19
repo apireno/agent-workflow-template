@@ -47,6 +47,16 @@ tperm, cperm = tpl.get("permissions") or {}, cur.get("permissions") or {}
 retired = ((json.load(open(tpl_path)).get("permissions") or {}).get("_retired_ask") or [])
 stale = [r for r in cperm.get("ask") or [] if r in retired]
 BLANKET = ("Bash", "Bash(*)")           # the docs: Bash(*) is equivalent to Bash
+# Path rules Claude Code never matches (2026-11-19): file-writing tools (Write, Edit, NotebookEdit) are
+# checked against Edit(<path>) rules only, file-reading tools (Read, Grep, Glob) against Read(<path>). A
+# Write(...)/NotebookEdit(...)/Glob(...) rule is a silent no-op — and a deny written that way looks like
+# protection and gives none. --apply rewrites each to the form that matches, so the intent survives.
+import re
+UNMATCHED = re.compile(r"^(Write|NotebookEdit|Glob)\((.*)\)$")
+def matching_form(r):
+    m = UNMATCHED.match(r) if isinstance(r, str) else None
+    return r if not m else ("Read(%s)" if m.group(1) == "Glob" else "Edit(%s)") % m.group(2)
+never = [(k, r) for k in ("allow", "ask", "deny") for r in cperm.get(k) or [] if r not in retired and matching_form(r) != r]
 
 def has_preflight(d):
     for entry in (d.get("hooks") or {}).get("SessionStart") or []:
@@ -68,6 +78,9 @@ if dead:
     gaps.append("in both ask and allow (ask wins; the allow entry is dead): %s" % ", ".join(dead))
 if stale:
     gaps.append("ask list carries %d rule(s) the template retired (prompts on routine work): %s" % (len(stale), ", ".join(stale)))
+if never:
+    gaps.append("%d path rule(s) Claude Code never matches (use Edit(...) for writes, Read(...) for Glob): %s"
+                % (len(never), ", ".join("%s %s -> %s" % (k, r, matching_form(r)) for k, r in never)))
 if not has_preflight(cur):
     gaps.append("hooks.SessionStart has no preflight.sh")
 if "skillListingBudgetFraction" in tpl and "skillListingBudgetFraction" not in cur:
@@ -93,6 +106,14 @@ for r in tperm.get("ask") or []:
     if r not in ask:
         ask.append(r)
 ask[:] = [r for r in ask if r not in retired]
+for k in ("allow", "ask", "deny"):
+    if k in perm:
+        out = []
+        for r in perm[k]:
+            r = matching_form(r)
+            if r not in out:
+                out.append(r)
+        perm[k] = out
 if not has_preflight(cur):
     cur.setdefault("hooks", {}).setdefault("SessionStart", []).extend((tpl.get("hooks") or {}).get("SessionStart") or [])
 if "skillListingBudgetFraction" in tpl and "skillListingBudgetFraction" not in cur:

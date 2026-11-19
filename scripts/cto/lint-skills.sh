@@ -375,6 +375,29 @@ for sf in (".claude/settings.permissive.json", ".claude/settings.devteam.json.te
         if r in allow:
             findings.append(f"H  {sf}  `{r}` is in both ask and allow — ask wins, the allow entry is dead")
 
+# ── CHECK J: a path rule Claude Code never matches (fleet report 2026-11-19) ───────────────────
+# File-writing tools (Write, Edit, NotebookEdit) are checked against Edit(<path>) rules only; Glob
+# against Read(<path>). Write(...), NotebookEdit(...) and Glob(...) rules are silent no-ops in allow,
+# ask or deny — a deny written that way looks like protection and gives none.
+_UM = re.compile(r"^(Write|NotebookEdit|Glob)\((.*)\)$")
+for sf in (".claude/settings.permissive.json", ".claude/settings.devteam.json.template",
+           ".claude/settings.cto.json.template", ".claude/settings.json", ".cto/settings-overlay.json.example",
+           ".cto/settings-overlay.json", ".cto/project/settings-overlay.json",
+           "docs/project-layer/_templates/settings-overlay.json.example"):
+    sp = os.path.join(root, sf)
+    if not os.path.isfile(sp):
+        continue
+    try:
+        perms = _json.load(open(sp)).get("permissions") or {}   # _retired_ask is a list of retired rules, not checked
+    except Exception:
+        continue
+    for k in ("allow", "ask", "deny"):
+        for r in perms.get(k) or []:
+            m = _UM.match(r) if isinstance(r, str) else None
+            if m:
+                fix = ("Read(%s)" if m.group(1) == "Glob" else "Edit(%s)") % m.group(2)
+                findings.append(f"J  {sf}  {k} `{r}` never matches — Claude Code checks this tool against {fix.split('(')[0]}(<path>) rules. Use `{fix}`.")
+
 # ── CHECK I: a `cd …&&` chain that writes git state (fleet report 2026-11-04) ─────────────────
 # A chained `cd` that runs in the wrong checkout pushed a stray base branch to another repo. Every
 # git write in a recipe names its repository: `git -C <absolute-path> commit|push|update-ref …`.

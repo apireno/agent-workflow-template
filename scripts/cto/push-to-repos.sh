@@ -280,6 +280,25 @@ if ov_path:
             cur = data.setdefault("permissions", {}).setdefault(k, [])
             cur.extend(x for x in extra if x not in cur)
     sys.stderr.write("      merged project overlay %s\n" % ov_path)
+# Path rules Claude Code never matches (2026-11-19): writes are checked against Edit(<path>) only,
+# Glob against Read(<path>). Rewrite any that arrive (an overlay, an old template) to the form that
+# matches, so a lane never starts with a no-op rule and its "never matches" warning.
+import re
+_um = re.compile(r"^(Write|NotebookEdit|Glob)\((.*)\)$")
+for k in ("allow", "ask", "deny"):
+    rules = (data.get("permissions") or {}).get(k)
+    if not rules:
+        continue
+    out = []
+    for r in rules:
+        m = _um.match(r) if isinstance(r, str) else None
+        if m:
+            nr = ("Read(%s)" if m.group(1) == "Glob" else "Edit(%s)") % m.group(2)
+            sys.stderr.write("      rewrote %s rule %s -> %s (Claude Code never matches the first form)\n" % (k, r, nr))
+            r = nr
+        if r not in out:
+            out.append(r)
+    data["permissions"][k] = out
 print(json.dumps(data, indent=2))
 PYEOF
   echo "      wrote $DEST/.claude/settings.json"
