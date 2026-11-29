@@ -171,4 +171,4 @@ does not remove history from a public repo, so keep IP out from the start.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
